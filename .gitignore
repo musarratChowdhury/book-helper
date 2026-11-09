@@ -1,0 +1,51 @@
+# ---- Project runtime data (created by the app; never commit) ----
+# Uploaded books, parsed page text and per-book metadata
+data/
+# Generated project-local OpenCode config (dedicated, tool-less agent)
+.ocwork/
+
+# ---- Local configuration ----
+# Machine-specific settings, e.g. BOOK_HELPER_MODEL
+.env
+.env.*
+!.env.example
+
+# ---- Python ----
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+
+# Virtual environments
+.venv/
+venv/
+env/
+ENV/
+.python-version
+
+# Packaging / build artifacts
+build/
+dist/
+*.egg-info/
+.eggs/
+pip-wheel-metadata/
+
+# Tooling caches
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+htmlcov/
+.tox/
+
+# ---- Editors / OS ----
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# ---- Logs / temp ----
+*.log

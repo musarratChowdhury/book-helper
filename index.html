@@ -1,0 +1,266 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Book Helper</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{--bg:#faf8f4;--panel:#fff;--ink:#222;--mute:#777;--line:#e4e0d8;--acc:#2f6f5e;--accbg:#e6f1ed;--sel:#ffe9a8}
+@media (prefers-color-scheme:dark){:root{--bg:#161616;--panel:#1f1f1f;--ink:#e6e3dc;--mute:#9a968c;--line:#333;--acc:#6fc2a9;--accbg:#22332e;--sel:#5a4b12}}
+*{box-sizing:border-box}
+body{margin:0;height:100vh;display:grid;grid-template-columns:250px 1fr 380px;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,Segoe UI,'Noto Sans Bengali','Nirmala UI',sans-serif}
+aside,section{overflow:auto;background:var(--panel)}
+#side{border-right:1px solid var(--line);padding:14px}
+#ai{border-left:1px solid var(--line);padding:14px;display:flex;flex-direction:column;gap:10px}
+main{overflow:auto;padding:28px 0}
+h3{margin:14px 0 6px;font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--mute)}
+button{font:inherit;cursor:pointer;border:1px solid var(--line);background:var(--panel);color:var(--ink);padding:7px 11px;border-radius:8px}
+button:hover{border-color:var(--acc)}
+button.p{background:var(--acc);color:#fff;border-color:var(--acc)}
+.book,.chap{padding:6px 8px;border-radius:6px;cursor:pointer;font-size:14px}
+.book:hover,.chap:hover{background:var(--accbg)}.book.on,.chap.on{background:var(--accbg);color:var(--acc);font-weight:600}
+.book small,.chap small{display:block;color:var(--mute);font-weight:400}
+#reader{max-width:680px;margin:0 auto;padding:0 28px;font:19px/1.75 Georgia,'Times New Roman',serif}
+#reader p{margin:0 0 1.1em}
+::selection{background:var(--sel)}
+#nav{max-width:680px;margin:0 auto 18px;padding:0 28px;display:flex;gap:8px;align-items:center;font-size:14px;color:var(--mute)}
+#nav input{width:64px;padding:5px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--ink)}
+.row{display:flex;gap:6px;flex-wrap:wrap}.row button{flex:1;min-width:80px}
+textarea{width:100%;min-height:90px;resize:vertical;padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);font:14px/1.4 system-ui}
+#out{flex:1;overflow:auto;border:1px solid var(--line);border-radius:8px;padding:12px;background:var(--bg);font-size:14.5px}
+#out ul,#out ol{padding-left:20px;margin:6px 0}
+.hint{color:var(--mute);font-size:12.5px}
+dialog{border:1px solid var(--line);border-radius:12px;background:var(--panel);color:var(--ink);width:min(760px,92vw);max-height:88vh;padding:20px}
+dialog::backdrop{background:#0007}
+table{border-collapse:collapse;width:100%;font-size:14px}td,th{border-bottom:1px solid var(--line);padding:5px 6px;text-align:left}
+label{font-size:13px;color:var(--mute)}input[type=number],input[type=password]{padding:6px;width:90px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink)}
+.warn{background:#fff3cd;color:#664d03;padding:8px;border-radius:8px;font-size:13px;margin:8px 0}
+</style>
+</head>
+<body>
+<aside id="side">
+  <button class="p" style="width:100%" onclick="$('#file').click()">+ Upload PDF</button>
+  <input id="file" type="file" accept=".pdf" hidden>
+  <div id="upmsg" class="hint"></div>
+  <h3>Library</h3><div id="books"></div>
+  <h3>Chapters</h3><div id="chaps" class="hint">Open a book</div>
+  <h3>Tools</h3>
+  <div class="row"><button onclick="openPlan()">Reading plan</button><button onclick="openKey()">AI settings</button></div>
+  <div class="row" style="margin-top:6px"><button onclick="openRules()" id="rulesbtn">My rules</button><button onclick="window.open('/api/books/'+state.book.id+'/notes.md')" id="notesbtn" disabled>Export notes</button></div>
+</aside>
+
+<main>
+  <div id="nav" hidden>
+    <button onclick="go(state.page-1)">←</button>
+    Page <input id="pg" type="number" min="1" onchange="go(+this.value)"> / <span id="tot"></span>
+    <button onclick="go(state.page+1)">→</button>
+    <span style="flex:1"></span><span id="ptitle"></span>
+  </div>
+  <div id="reader"><p class="hint">Upload a PDF to start. Select any text, then pick an action on the right.</p></div>
+</main>
+
+<section id="ai">
+  <div class="hint">Selected text (or leave empty to use the whole page):</div>
+  <textarea id="src" placeholder="Select text in the book…"></textarea>
+  <div class="row" id="langrow" style="align-items:center">
+    <span class="hint" style="flex:0">Output:</span>
+    <button data-l="en" onclick="setLang('en')">English</button>
+    <button data-l="bn" onclick="setLang('bn')">বাংলা</button>
+    <button data-l="both" onclick="setLang('both')">Both</button>
+  </div>
+  <div class="row">
+    <button onclick="run('analogy')">1 Analogy</button>
+    <button onclick="run('core')">2 Core</button>
+    <button onclick="run('simplify')">3 Simpler</button>
+    <button onclick="run('steps')">4 Steps</button>
+  </div>
+  <div id="out" class="hint">Result appears here.</div>
+  <div class="row"><button onclick="saveNote()" id="savebtn" disabled>Save to notes</button><button onclick="copyOut()">Copy</button></div>
+  <div class="hint">Shortcuts: 1–4 actions (when not typing) · ← → pages</div>
+</section>
+
+<dialog id="planD">
+  <h2 style="margin-top:0">Reading plan</h2>
+  <div class="row" style="align-items:end;gap:14px">
+    <div><label>Days to finish</label><br><input id="days" type="number" value="7" min="1"></div>
+    <div><label>Words/min</label><br><input id="wpm" type="number" value="220" min="50"></div>
+    <div><label>Start page</label><br><input id="fromp" type="number" value="1" min="1"></div>
+    <button class="p" style="flex:0" onclick="calcPlan()">Calculate</button>
+    <button style="flex:0" onclick="strat()">Get strategies</button>
+  </div>
+  <div id="planOut" style="margin:14px 0"></div>
+  <div id="stratOut"></div>
+  <form method="dialog"><button>Close</button></form>
+</dialog>
+
+<dialog id="rulesD">
+  <h2 style="margin-top:0">My rules</h2>
+  <p class="hint">These are added to every AI request. Write them in plain words, in English or Bangla. Leave empty for the defaults.</p>
+  <label>For every action</label>
+  <textarea id="r_global" style="min-height:120px" placeholder="e.g.&#10;- Keep answers under 100 words&#10;- Use examples from daily life in Bangladesh&#10;- Never use bullet points"></textarea>
+  <div class="row" style="margin:6px 0 10px">
+    <button style="flex:0;white-space:nowrap" onclick="addChip('Keep it under 80 words')">Short</button>
+    <button style="flex:0;white-space:nowrap" onclick="addChip('Explain like I am 15 years old')">Like I am 15</button>
+    <button style="flex:0;white-space:nowrap" onclick="addChip('Use examples from daily life in Bangladesh')">Bangladesh examples</button>
+    <button style="flex:0;white-space:nowrap" onclick="addChip('Use short paragraphs, no bullet points')">No bullets</button>
+    <button style="flex:0;white-space:nowrap" onclick="addChip('Be direct and a little challenging, not gentle')">Direct tone</button>
+  </div>
+  <details><summary class="hint" style="cursor:pointer">Rules for one action only</summary>
+    <div style="display:grid;gap:8px;margin-top:8px">
+      <div><label>Analogy</label><textarea id="r_analogy" style="min-height:50px"></textarea></div>
+      <div><label>Core message</label><textarea id="r_core" style="min-height:50px"></textarea></div>
+      <div><label>Simpler words</label><textarea id="r_simplify" style="min-height:50px"></textarea></div>
+      <div><label>Action steps</label><textarea id="r_steps" style="min-height:50px"></textarea></div>
+      <div><label>Reading strategy</label><textarea id="r_strategy" style="min-height:50px"></textarea></div>
+    </div>
+  </details>
+  <p><button class="p" onclick="saveRules()">Save</button> <button onclick="rulesD.close()">Cancel</button></p>
+</dialog>
+
+<dialog id="keyD">
+  <h2 style="margin-top:0">AI settings</h2>
+  <div id="ocstatus" class="hint" style="margin-bottom:8px"></div>
+  <label>Model (leave empty for the default, DeepSeek V4 Flash)</label><br>
+  <input id="keyin" list="modellist" style="width:100%" placeholder="opencode-go/deepseek-v4.1-flash">
+  <datalist id="modellist"></datalist>
+  <p class="hint">Runs through your local OpenCode — no API key needed. The model is stored in a local .env file next to app.py.</p>
+  <p><button class="p" onclick="saveKey()">Save</button> <button onclick="keyD.close()">Cancel</button></p>
+</dialog>
+
+<script>
+const $=s=>document.querySelector(s);
+const state={book:null,page:1,mode:null,lang:(()=>{try{return localStorage.getItem('lang')||'en'}catch{return 'en'}})()};
+function setLang(l){state.lang=l;try{localStorage.setItem('lang',l)}catch{}
+  document.querySelectorAll('#langrow button').forEach(b=>{b.classList.toggle('p',b.dataset.l===l)})}
+addEventListener('DOMContentLoaded',()=>setLang(state.lang));
+const esc=s=>s.replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+async function api(u,o){const r=await fetch(u,o);if(!r.ok){let m=await r.text();try{m=JSON.parse(m).detail}catch{}throw new Error(m)}return r.json()}
+function md(t){
+  let h='',list=null;const close=()=>{if(list){h+=`</${list}>`;list=null}};
+  for(let l of esc(t).split('\n')){
+    l=l.replace(/\*\*(.+?)\*\*/g,'<b>$1</b>');
+    let m;
+    if(m=l.match(/^\s*[-•]\s+(.*)/)){if(list!=='ul'){close();h+='<ul>';list='ul'}h+=`<li>${m[1]}</li>`}
+    else if(m=l.match(/^\s*\d+[.)]\s+(.*)/)){if(list!=='ol'){close();h+='<ol>';list='ol'}h+=`<li>${m[1]}</li>`}
+    else{close();h+=l.trim()?`<p style="margin:6px 0">${l}</p>`:''}
+  }
+  close();return h;
+}
+async function loadBooks(){
+  const bs=await api('/api/books');
+  $('#books').innerHTML=bs.map(b=>`<div class="book ${state.book&&state.book.id===b.id?'on':''}" onclick="openBook('${b.id}')">${esc(b.title)}<small>${b.pages} pages · ${Math.round(b.words/1000)}k words <a href="#" onclick="event.stopPropagation();del('${b.id}')" style="float:right;color:var(--mute)">delete</a></small></div>`).join('')||'<div class="hint">No books yet</div>';
+  return bs;
+}
+async function openBook(id,page){
+  state.book=await api('/api/books/'+id);
+  $('#nav').hidden=false;$('#tot').textContent=state.book.pages;$('#pg').max=state.book.pages;
+  $('#notesbtn').disabled=false;
+  $('#chaps').innerHTML=state.book.chapters.map(c=>`<div class="chap" data-s="${c.start}" data-e="${c.end}" onclick="go(${c.start})">${esc(c.title)}<small>p.${c.start}–${c.end}</small></div>`).join('');
+  $('#fromp').value=state.book.last_page;
+  loadBooks();
+  go(page||state.book.last_page||1);
+}
+async function go(n){
+  if(!state.book)return;n=Math.max(1,Math.min(state.book.pages,n||1));
+  const p=await api(`/api/books/${state.book.id}/page/${n}`);
+  state.page=n;$('#pg').value=n;
+  $('#reader').innerHTML=(state.book.warning&&n===1?`<div class="warn">${esc(state.book.warning)}</div>`:'')+
+    (p.text?p.text.split('\n\n').map(t=>`<p>${esc(t)}</p>`).join(''):'<p class="hint">(No text on this page)</p>');
+  $('main').scrollTop=0;
+  let cur=null;document.querySelectorAll('.chap').forEach(e=>{const on=n>=+e.dataset.s&&n<=+e.dataset.e;e.classList.toggle('on',on);if(on)cur=e});
+  $('#ptitle').textContent=cur?cur.firstChild.textContent:'';
+  if(cur)cur.scrollIntoView({block:'nearest'});
+}
+async function del(id){if(!confirm('Delete this book and its notes?'))return;await api('/api/books/'+id,{method:'DELETE'});if(state.book&&state.book.id===id){state.book=null;$('#reader').innerHTML='';$('#nav').hidden=true;$('#chaps').textContent=''}loadBooks()}
+
+$('#file').onchange=async e=>{
+  const f=e.target.files[0];if(!f)return;
+  $('#upmsg').textContent='Parsing '+f.name+'…';
+  const fd=new FormData();fd.append('file',f);
+  try{const m=await api('/api/books',{method:'POST',body:fd});$('#upmsg').textContent='Done.';await openBook(m.id,1)}
+  catch(err){$('#upmsg').textContent='⚠ '+err.message}
+  e.target.value='';
+};
+
+// selection -> textarea
+$('main').addEventListener('mouseup',()=>{const s=getSelection().toString().trim();if(s)$('#src').value=s});
+
+async function streamTo(url,body,el){
+  el.innerHTML='<span class="hint">Working…</span>';let acc='';
+  const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  if(!r.ok){let m=await r.text();try{m=JSON.parse(m).detail}catch{}el.textContent='⚠ '+m;return ''}
+  const rd=r.body.getReader(),dec=new TextDecoder();
+  while(true){const{done,value}=await rd.read();if(done)break;acc+=dec.decode(value,{stream:true});el.innerHTML=md(acc)}
+  return acc;
+}
+let lastOut='';
+async function run(mode){
+  if(!state.book)return;state.mode=mode;$('#savebtn').disabled=true;
+  lastOut=await streamTo('/api/ai',{book_id:state.book.id,mode,text:$('#src').value,page:state.page,lang:state.lang},$('#out'));
+  $('#savebtn').disabled=!lastOut||lastOut.startsWith('⚠');
+}
+async function saveNote(){
+  await api(`/api/books/${state.book.id}/notes`,{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({mode:state.mode,page:state.page,source:$('#src').value||'(whole page)',output:lastOut})});
+  $('#savebtn').textContent='Saved ✓';setTimeout(()=>$('#savebtn').textContent='Save to notes',1200);
+}
+function copyOut(){navigator.clipboard.writeText(lastOut)}
+
+// plan
+function openPlan(){if(!state.book)return alert('Open a book first');$('#fromp').value=state.page;$('#planOut').innerHTML='';$('#stratOut').innerHTML='';$('#planD').showModal()}
+const planBody=()=>({book_id:state.book.id,days:+$('#days').value,wpm:+$('#wpm').value,from_page:+$('#fromp').value,lang:state.lang});
+async function calcPlan(){
+  const p=await api('/api/plan',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(planBody())});
+  $('#planOut').innerHTML=`<p><b>${p.remaining_pages}</b> pages left · about <b>${p.total_hours} h</b> total · <b>${p.minutes_per_day} min/day</b></p>
+  <table><tr><th>Day</th><th>Pages</th><th>Min</th><th>Chapters</th></tr>${p.plan.map(d=>`<tr><td>${d.day}</td><td>${d.from}–${d.to}</td><td>${d.minutes}</td><td>${esc(d.chapters.join(' · '))}</td></tr>`).join('')}</table>`;
+}
+async function strat(){await calcPlan();$('#stratOut').innerHTML='';await streamTo('/api/strategy',planBody(),$('#stratOut'))}
+
+// rules
+const RK=['analogy','core','simplify','steps','strategy'],rulesD=$('#rulesD');
+async function openRules(){
+  const r=await api('/api/rules');$('#r_global').value=r.global;
+  RK.forEach(k=>$('#r_'+k).value=r.modes[k]||'');rulesD.showModal();
+}
+async function saveRules(){
+  const modes={};RK.forEach(k=>modes[k]=$('#r_'+k).value);
+  await api('/api/rules',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({global:$('#r_global').value,modes})});
+  rulesD.close();refreshRulesBadge();
+}
+async function refreshRulesBadge(){
+  try{const r=await api('/api/rules');const on=r.global.trim()||Object.values(r.modes).some(v=>v.trim());
+    $('#rulesbtn').textContent='My rules'+(on?' ●':'')}catch{}
+}
+function addChip(t){const g=$('#r_global');g.value=(g.value.trim()?g.value.trim()+'\n':'')+'- '+t}
+
+// model / opencode settings
+const keyD=$('#keyD');
+async function openKey(){
+  keyD.showModal();
+  try{
+    const st=await api('/api/status');
+    $('#ocstatus').innerHTML = st.has_opencode
+      ? 'OpenCode found ✓ &nbsp;·&nbsp; model: <b>'+esc(st.model)+'</b>'
+      : '<span style="color:#b3261e">⚠ OpenCode not found. Install it from opencode.ai and make sure <b>opencode</b> is on your PATH.</span>';
+    if(st.has_opencode){
+      const ms=await api('/api/models');
+      $('#modellist').innerHTML=ms.map(m=>`<option value="${esc(m)}">`).join('');
+    }
+  }catch(e){$('#ocstatus').textContent='⚠ Could not reach OpenCode: '+e.message}
+}
+async function saveKey(){
+  await api('/api/model',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model:$('#keyin').value})});
+  keyD.close();$('#keyin').value=''
+}
+
+document.addEventListener('keydown',e=>{
+  if(['TEXTAREA','INPUT'].includes(document.activeElement.tagName)||document.querySelector('dialog[open]'))return;
+  if(e.key==='ArrowRight')go(state.page+1);else if(e.key==='ArrowLeft')go(state.page-1);
+  else if('1234'.includes(e.key)&&e.key)run(['analogy','core','simplify','steps'][+e.key-1]);
+});
+
+refreshRulesBadge();
+(async()=>{const bs=await loadBooks();const st=await api('/api/status');if(!st.has_opencode)openKey();if(bs.length)openBook(bs[0].id)})();
+</script>
+</body>
+</html>
