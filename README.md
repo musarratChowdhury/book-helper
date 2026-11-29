@@ -24,6 +24,8 @@ tells you on startup.
 - Default model: `opencode-go/deepseek-v4.1-flash` (DeepSeek V4 Flash).
 - Change it in **AI settings** (sidebar) — a searchable list of your installed models is loaded,
   or type any `provider/model` id — or set `BOOK_HELPER_MODEL=...` in `.env`.
+- To use OpenRouter free models, set `BOOK_HELPER_MODEL=openrouter/free` and add `OPENROUTER_API_KEY=...` to `.env`.
+  OpenRouter free models work without OpenCode installed — just provide the API key.
 
 ## Notes
 - Scanned (image-only) PDFs have no text; the app warns you. Run OCR first (e.g. `ocrmypdf in.pdf out.pdf`).

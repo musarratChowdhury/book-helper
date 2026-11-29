@@ -12,6 +12,9 @@ import socket
 import subprocess
 import threading
 import time
+import urllib.error
+import urllib.parse
+import urllib.request
 import uuid
 import webbrowser
 from pathlib import Path
@@ -44,6 +47,10 @@ MODEL = os.environ.get("BOOK_HELPER_MODEL", DEFAULT_MODEL).strip()
 OCWORK = BASE / ".ocwork"
 AI_TIMEOUT = 300
 _MODELS_CACHE = {"t": 0.0, "v": []}
+
+# OpenRouter
+OPENROUTER_API_KEY = os.environ.get("OPENROUTER_API_KEY", "").strip()
+OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1/chat/completions"
 
 READER = (
     "The reader is a non-native English speaker who mostly reads self-development "
@@ -202,7 +209,65 @@ def load_pages(book_id):
 
 
 # ---------------------------------------------------------------- AI
+def is_openrouter_model(model: str) -> bool:
+    return model.lower().startswith("openrouter/")
+
+
+def openrouter_stream(message: str):
+    """Stream a chat completion from the OpenRouter REST API (stdlib only)."""
+    if not OPENROUTER_API_KEY:
+        yield (
+            "\n\n⚠ No OpenRouter API key. Add `OPENROUTER_API_KEY=sk-or-...` to the .env "
+            "file next to app.py and restart."
+        )
+        return
+    payload = {
+        "model": MODEL,
+        "messages": [{"role": "user", "content": message}],
+        "stream": True,
+    }
+    req = urllib.request.Request(
+        OPENROUTER_BASE_URL,
+        data=json.dumps(payload).encode("utf-8"),
+        headers={
+            "Authorization": f"Bearer {OPENROUTER_API_KEY}",
+            "Content-Type": "application/json",
+            "HTTP-Referer": "http://127.0.0.1:8765",
+            "X-Title": "Book Helper",
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=AI_TIMEOUT) as resp:
+            for raw in resp:
+                line = raw.decode("utf-8", "replace").strip()
+                if not line.startswith("data:"):
+                    continue
+                data = line[len("data:"):].strip()
+                if data == "[DONE]":
+                    break
+                try:
+                    ev = json.loads(data)
+                except Exception:
+                    continue
+                choices = ev.get("choices") or []
+                if not choices:
+                    continue
+                delta = choices[0].get("delta") or {}
+                content = delta.get("content") or ""
+                if content:
+                    yield content
+    except urllib.error.HTTPError as e:
+        body = e.read().decode("utf-8", "replace")[:600]
+        yield f"\n\n⚠ OpenRouter error {e.code}: {body}"
+    except Exception as e:
+        yield f"\n\n⚠ OpenRouter request failed: {e}"
+
+
 def stream_ai(message: str, title: str = ""):
+    if is_openrouter_model(MODEL):
+        yield from openrouter_stream(message)
+        return
     prefix = oc_prefix()
     if prefix is None:
         yield "\n\n⚠ OpenCode not found. Install it from https://opencode.ai and make sure `opencode` is on PATH."
@@ -291,26 +356,60 @@ def index():
     return FileResponse(BASE / "index.html")
 
 
+@app.get("/fonts/{path:path}")
+def font(path: str):
+    decoded = urllib.parse.unquote(path).lstrip("/\\")
+    fonts_dir = (BASE / "fonts").resolve()
+    target = (fonts_dir / decoded).resolve()
+    if not str(target).startswith(str(fonts_dir)):
+        raise HTTPException(400, "invalid path")
+    if not target.is_file():
+        filename = Path(decoded).name
+        matches = [p for p in fonts_dir.rglob(filename) if p.is_file()]
+        if matches:
+            target = matches[0].resolve()
+        else:
+            raise HTTPException(404, "font not found")
+    return FileResponse(target, media_type="font/ttf" if target.suffix.lower() in (".ttf", ".otf") else None)
+
+
 @app.get("/api/status")
 def status():
-    return {"has_opencode": find_opencode() is not None, "model": MODEL}
+    backend = "openrouter" if is_openrouter_model(MODEL) else "opencode"
+    return {
+        "has_opencode": find_opencode() is not None,
+        "has_openrouter": bool(OPENROUTER_API_KEY),
+        "backend": backend,
+        "model": MODEL,
+    }
+
+
+OPENROUTER_FREE_MODELS = [
+    "openrouter/free",
+    "openrouter/deepseek/deepseek-r1:free",
+    "openrouter/deepseek/deepseek-chat-v3-0324:free",
+    "openrouter/qwen/qwen3-235b-a22b:free",
+    "openrouter/meta-llama/llama-3.3-70b-instruct:free",
+    "openrouter/google/gemma-3-27b-it:free",
+    "openrouter/mistralai/mistral-small-3.1-24b-instruct:free",
+]
 
 
 @app.get("/api/models")
 def list_models():
     if _MODELS_CACHE["v"] and time.time() - _MODELS_CACHE["t"] < 300:
         return _MODELS_CACHE["v"]
+    models = list(OPENROUTER_FREE_MODELS)
     prefix = oc_prefix()
-    if prefix is None:
-        return []
-    try:
-        out = subprocess.run(
-            prefix + ["models"], capture_output=True, timeout=30,
-            creationflags=(subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0),
-        )
-        models = [l.strip() for l in out.stdout.decode("utf-8", "replace").splitlines() if l.strip()]
-    except Exception:
-        return _MODELS_CACHE["v"]
+    if prefix is not None:
+        try:
+            out = subprocess.run(
+                prefix + ["models"], capture_output=True, timeout=30,
+                creationflags=(subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0),
+            )
+            models += [l.strip() for l in out.stdout.decode("utf-8", "replace").splitlines() if l.strip()]
+        except Exception:
+            pass
     _MODELS_CACHE["v"] = models
     _MODELS_CACHE["t"] = time.time()
     return models

@@ -6,6 +6,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <style>
 :root{--bg:#faf8f4;--panel:#fff;--ink:#222;--mute:#777;--line:#e4e0d8;--acc:#2f6f5e;--accbg:#e6f1ed;--sel:#ffe9a8}
+@font-face{font-family:Merriweather;src:url("/fonts/Merriweather-VariableFont_opsz%2Cwdth%2Cwght.ttf") format("truetype-variations");font-weight:1 1000;font-style:normal}@font-face{font-family:Merriweather;src:url("/fonts/Merriweather-Italic-VariableFont_opsz%2Cwdth%2Cwght.ttf") format("truetype-variations");font-weight:1 1000;font-style:italic}
 @media (prefers-color-scheme:dark){:root{--bg:#161616;--panel:#1f1f1f;--ink:#e6e3dc;--mute:#9a968c;--line:#333;--acc:#6fc2a9;--accbg:#22332e;--sel:#5a4b12}}
 *{box-sizing:border-box}
 body{margin:0;height:100vh;display:grid;grid-template-columns:250px 1fr 380px;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,Segoe UI,'Noto Sans Bengali','Nirmala UI',sans-serif}
@@ -20,7 +21,7 @@ button.p{background:var(--acc);color:#fff;border-color:var(--acc)}
 .book,.chap{padding:6px 8px;border-radius:6px;cursor:pointer;font-size:14px}
 .book:hover,.chap:hover{background:var(--accbg)}.book.on,.chap.on{background:var(--accbg);color:var(--acc);font-weight:600}
 .book small,.chap small{display:block;color:var(--mute);font-weight:400}
-#reader{max-width:680px;margin:0 auto;padding:0 28px;font:19px/1.75 Georgia,'Times New Roman',serif}
+#reader{max-width:680px;margin:0 auto;padding:0 28px;font:19px/1.75 Merriweather,Georgia,'Times New Roman',serif}
 #reader p{margin:0 0 1.1em}
 ::selection{background:var(--sel)}
 #nav{max-width:680px;margin:0 auto 18px;padding:0 28px;display:flex;gap:8px;align-items:center;font-size:14px;color:var(--mute)}
@@ -120,10 +121,11 @@ label{font-size:13px;color:var(--mute)}input[type=number],input[type=password]{p
 <dialog id="keyD">
   <h2 style="margin-top:0">AI settings</h2>
   <div id="ocstatus" class="hint" style="margin-bottom:8px"></div>
-  <label>Model (leave empty for the default, DeepSeek V4 Flash)</label><br>
+  <label>Model (leave empty for default DeepSeek V4 Flash)</label><br>
   <input id="keyin" list="modellist" style="width:100%" placeholder="opencode-go/deepseek-v4.1-flash">
   <datalist id="modellist"></datalist>
-  <p class="hint">Runs through your local OpenCode — no API key needed. The model is stored in a local .env file next to app.py.</p>
+  <p class="hint">Runs through your local OpenCode — no API key needed.<br>
+  <span id="openrouterstatus" style="color:var(--mute);margin-left:12px"></span></p>
   <p><button class="p" onclick="saveKey()">Save</button> <button onclick="keyD.close()">Cancel</button></p>
 </dialog>
 
@@ -239,14 +241,23 @@ async function openKey(){
   keyD.showModal();
   try{
     const st=await api('/api/status');
-    $('#ocstatus').innerHTML = st.has_opencode
-      ? 'OpenCode found ✓ &nbsp;·&nbsp; model: <b>'+esc(st.model)+'</b>'
-      : '<span style="color:#b3261e">⚠ OpenCode not found. Install it from opencode.ai and make sure <b>opencode</b> is on your PATH.</span>';
-    if(st.has_opencode){
+    const parts=[];
+    parts.push(st.has_opencode
+      ? 'OpenCode found ✓'
+      : '<span style="color:#b3261e">⚠ OpenCode not found. Install it from opencode.ai and make sure <b>opencode</b> is on your PATH.</span>');
+    parts.push(st.has_openrouter
+      ? 'OpenRouter key found ✓'
+      : '<span style="color:var(--mute)">OpenRouter: no API key (add <b>OPENROUTER_API_KEY</b> to .env to use free models)</span>');
+    $('#ocstatus').innerHTML = parts.join(' &nbsp;·&nbsp; ')+'<br>Current model: <b>'+esc(st.model)+'</b> ('+esc(st.backend)+')';
+    if(st.has_opencode||st.has_openrouter){
       const ms=await api('/api/models');
       $('#modellist').innerHTML=ms.map(m=>`<option value="${esc(m)}">`).join('');
     }
-  }catch(e){$('#ocstatus').textContent='⚠ Could not reach OpenCode: '+e.message}
+    const os=$('#openrouterstatus');
+    if(os) os.innerHTML = st.has_openrouter
+      ? 'Tip: set model to <b>openrouter/free</b> to use a free model (no OpenCode needed).'
+      : 'Tip: set <b>OPENROUTER_API_KEY</b> in .env, then use model <b>openrouter/free</b>.';
+  }catch(e){$('#ocstatus').textContent='⚠ Could not reach the app: '+e.message}
 }
 async function saveKey(){
   await api('/api/model',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model:$('#keyin').value})});
